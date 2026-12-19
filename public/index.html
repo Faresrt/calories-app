@@ -229,7 +229,8 @@ const MEALS=[{k:'pdj',l:'Petit-déjeuner'},{k:'dej',l:'Déjeuner'},{k:'col',l:'C
 const mealNow=()=>{const h=new Date().getHours();return h<11?'pdj':h<15?'dej':h<18?'col':'din'};
 
 const S={entries:[],dishes:[],prefs:{kcal:2000,p:150,c:225,f:56},day:today(),view:'today',q:''};
-let db=null,base=null,prefsLoaded=false,sample=null,canImg=false;
+let db=null,base=null,prefsLoaded=false,sample=null,canImg=false,ai=null;
+const hasImg=()=>ai==='remote'||(ai==='claude'&&canImg);
 
 /* ---------- stockage ---------- */
 const LK='calories-app-v1';
@@ -261,7 +262,7 @@ async function connect(){
     db.doc(`${base}/prefs/main`).onSnapshot(s=>{if(s.metadata?.fromCache&&!s.exists)return;prefsLoaded=true;if(s.exists){S.prefs={...S.prefs,...s.data()};saveLocal();render();fillGoals()}else savePrefs()},()=>{});
     $('syncNote').textContent="Vos repas et plats sont synchronisés avec votre compte : retrouvez-les sur tous vos appareils.";
   }catch(e){$('syncNote').textContent="Vos données sont enregistrées sur cet appareil."}
-  try{sample=await window.claude?.use?.('sample');if(sample){const l=await sample.limits?.();canImg=!!(l&&l.images)}}catch(e){sample=null}
+  if(!window.claude)ai='remote';else{try{sample=await window.claude.use('sample');if(sample){ai='claude';const l=await sample.limits?.();canImg=!!(l&&l.images)}}catch(e){sample=null}}
   render()
 }
 
@@ -287,8 +288,8 @@ function renderToday(){
   if(!list.length){
     $('meals').innerHTML=`<div class="empty"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="64" r="44" fill="var(--card)" stroke="var(--line)" stroke-width="3"/><circle cx="60" cy="64" r="30" fill="none" stroke="var(--line)" stroke-width="2"/><path d="M22 20v26a7 7 0 0 0 14 0V20M29 20v80" stroke="var(--mute)" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M96 20c-8 0-10 14-10 26s4 10 7 10v44" stroke="var(--mute)" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="52" cy="58" r="7" fill="var(--acc)"/><circle cx="68" cy="66" r="6" fill="var(--F)"/><circle cx="58" cy="74" r="5" fill="var(--C)"/></svg>
     <h2 style="font-size:19px;margin:8px 0 6px">Rien de noté pour ${S.day===today()?"l'instant":'ce jour'}</h2>
-    <p class="mute" style="margin:0 0 16px">${sample&&canImg?"Prenez votre assiette en photo, l'estimation se fait en quelques secondes.":"Ajoutez votre premier repas ou un plat enregistré."}</p>
-    ${sample&&canImg?'<button class="btn" style="max-width:300px" data-a="photo">Photographier un repas</button>':'<button class="btn" style="max-width:300px" data-a="menu">Ajouter un repas</button>'}</div>`;
+    <p class="mute" style="margin:0 0 16px">${hasImg()?"Prenez votre assiette en photo, l'estimation se fait en quelques secondes.":"Ajoutez votre premier repas ou un plat enregistré."}</p>
+    ${hasImg()?'<button class="btn" style="max-width:300px" data-a="photo">Photographier un repas</button>':'<button class="btn" style="max-width:300px" data-a="menu">Ajouter un repas</button>'}</div>`;
     return}
   $('meals').innerHTML=MEALS.map(m=>{const es=list.filter(e=>e.meal===m.k);const s=sum(es);
     return`<div class="meal"><h2>${m.l}<span>${es.length?R(s.kcal)+' kcal':''}</span></h2>${es.map(e=>
@@ -336,9 +337,9 @@ function closeSheet(){$('sheet').classList.remove('open');$('scrim').classList.r
 const ic={cam:'<path d="M3 8h3l2-3h8l2 3h3v11H3z"/><circle cx="12" cy="13" r="4"/>',img:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',txt:'<path d="M4 6h16M4 12h16M4 18h9"/>',star:'<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',pen:'<path d="M4 20h4L20 8l-4-4L4 16z"/>'};
 const svg=k=>`<svg viewBox="0 0 24 24">${ic[k]}</svg>`;
 function addMenu(meal){
-  const ai=!!sample;
+  
   openSheet(`<h3>Ajouter un repas</h3><div class="opts">
-  ${ai&&canImg?`<button class="opt big" data-a="photo">${svg('cam')}<span><b>Prendre en photo</b><br><small>L'IA estime calories et macros</small></span></button>
+  ${hasImg()?`<button class="opt big" data-a="photo">${svg('cam')}<span><b>Prendre en photo</b><br><small>L'IA estime calories et macros</small></span></button>
   <button class="opt" data-a="gal">${svg('img')}<b>Depuis la galerie</b><small>Une photo déjà prise</small></button>`:''}
   ${ai?`<button class="opt" data-a="desc">${svg('txt')}<b>Décrire</b><small>« 2 œufs, une tartine beurrée… »</small></button>`:''}
   <button class="opt" data-a="saved">${svg('star')}<b>Mes plats</b><small>${S.dishes.length} enregistré${S.dishes.length>1?'s':''}</small></button>
@@ -361,21 +362,40 @@ Si ce n'est pas de la nourriture, renvoie {"nom":"","aliments":[],"confiance":"f
 const ERR={rate_limited:"Trop de demandes d'un coup, réessayez dans un instant.",not_granted:"L'analyse IA n'a pas été autorisée. Rechargez la page et acceptez la demande d'accès à Claude.",
   images_unavailable:"L'envoi de photos à l'IA n'est pas possible ici. Utilisez « Décrire » ou la saisie manuelle.",image_rejected:"Cette image n'a pas pu être lue. Essayez une autre photo (JPEG ou PNG).",
   session_expired:"Votre session Claude a expiré : reconnectez-vous puis réessayez.",sampling_disabled:"L'IA n'est pas disponible pour ce compte.",refused:"L'IA n'a pas pu analyser cette image.",
-  invalid_json:"La réponse de l'IA était incomplète. Réessayez.",empty_completion:"L'IA n'a rien renvoyé. Réessayez."};
-async function analyze(input,images){
-  if(!sample){noAI();return}
+  invalid_json:"La réponse de l'IA était incomplète. Réessayez.",network:"Pas de connexion internet.",not_configured:"L'IA n'est pas encore configurée sur ce site (clé API manquante).",empty_completion:"L'IA n'a rien renvoyé. Réessayez."};
+const toB64=b=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(String(f.result).split(',')[1]);f.onerror=ko;f.readAsDataURL(b)});
+let CK='calories-app-code';const getCode=()=>{try{return localStorage.getItem(CK)||''}catch(e){return''}};
+async function remote(q,signal){
+  const body={kind:q.kind,hint:q.hint||'',text:q.text||''};
+  if(q.blob)body.image={type:q.blob.type||'image/jpeg',data:await toB64(q.blob)};
+  let res;
+  try{res=await fetch('/api/analyze',{method:'POST',signal,headers:{'content-type':'application/json','x-app-code':getCode()},body:JSON.stringify(body)})}
+  catch(e){if(e?.name==='AbortError')throw{code:'cancelled'};throw{code:'network'}}
+  const j=await res.json().catch(()=>null);
+  if(res.status===401)throw{code:'need_code'};
+  if(res.status===429)throw{code:'rate_limited'};
+  if(!res.ok||!j)throw{code:j?.code||'upstream_error'};
+  return j;
+}
+function askCode(q){openSheet(`<h3>Code d'accès</h3><p class="mute">L'analyse par IA est réservée aux personnes qui ont le code. Demandez-le à la personne qui vous a partagé l'app.</p><input class="search" id="codeIn" autocomplete="off" placeholder="Code" aria-label="Code d'accès"><div class="act"><button class="btn" id="codeOk">Valider</button><button class="btn ghost" data-a="manual">Saisie manuelle</button></div>`);
+  $('codeOk').onclick=()=>{try{localStorage.setItem(CK,$('codeIn').value.trim())}catch(e){}openSheet('<h3>Analyse en cours…</h3>');analyze(q)}}
+const buildPrompt=q=>q.kind==='photo'?prompt(`Analyse la photo de ce repas.${q.hint?` Précision de l'utilisateur : « ${q.hint} ».`:''}`):prompt(`Voici la description d'un repas : « ${q.text} ».`);
+async function analyze(q){
+  if(!ai){noAI();return}
   ctrl?.abort();ctrl=new AbortController();
   try{
-    const o={signal:ctrl.signal,modelTier:'default'};if(images&&images.length)o.images=images;
-    const r=await sample.json(input,o);
+    let r;
+    if(ai==='claude'){const o={signal:ctrl.signal,modelTier:'default'};if(q.blob)o.images=[q.blob];r=await sample.json(buildPrompt(q),o)}
+    else r=await remote(q,ctrl.signal);
     if(!r||!Array.isArray(r.aliments)||!r.aliments.length){showErr(r?.note||"Je n'ai pas réussi à reconnaître ce repas.");return}
     D={id:null,name:String(r.nom||'Repas'),items:r.aliments.map(a=>({n:String(a.nom||''),q:String(a.quantite||''),kcal:R(a.kcal),p:R(a.proteines),c:R(a.glucides),f:R(a.lipides)})),mult:1,meal:S.pendingMeal||mealNow(),save:false,note:String(r.note||''),conf:String(r.confiance||''),photo:photoURL};
     editor();
   }catch(e){if(e?.code==='cancelled'||e?.name==='AbortError')return;
+    if(e?.code==='need_code'){askCode(q);return}
     if(e?.code==='images_unavailable')canImg=false;
     showErr((ERR[e?.code]||"L'analyse a échoué. Réessayez ou saisissez les valeurs à la main.")+(e?.code?` (${e.code})`:''))}
 }
-function noAI(){openSheet(`<h3>Analyse photo indisponible ici</h3><p class="mute">L'estimation par photo utilise Claude : elle fonctionne quand l'app est ouverte dans Claude (claude.ai ou l'app Claude), pas sur la version hébergée sur Netlify. Ici, vous pouvez ajouter vos repas à la main ou depuis vos plats.</p><div class="act"><button class="btn" data-a="manual">Saisie manuelle</button><button class="btn ghost" data-a="saved">Mes plats</button></div>`)}
+function noAI(){openSheet(`<h3>Analyse photo indisponible ici</h3><p class="mute">L'IA ne peut pas être utilisée dans cette vue. Vous pouvez ajouter vos repas à la main ou depuis vos plats.</p><div class="act"><button class="btn" data-a="manual">Saisie manuelle</button><button class="btn ghost" data-a="saved">Mes plats</button></div>`)}
 function showErr(m){openSheet(`${photoURL?`<img class="photo" src="${photoURL}" alt="">`:''}<div class="err">${esc(m)}</div><div class="act"><button class="btn" data-a="menu">Réessayer</button><button class="btn ghost" data-a="manual">Saisie manuelle</button></div>`)}
 async function shrink(file){
   const url=URL.createObjectURL(file);
@@ -393,7 +413,7 @@ async function onPhoto(file){
     const {blob,url}=await shrink(file);photoURL=url;
     openSheet(`<div class="scan"><img class="photo" style="margin:0" src="${url}" alt="Votre repas"></div><h3 style="margin-top:16px">Analyse en cours…</h3><p class="mute" style="margin:0 0 12px">L'IA identifie les aliments et estime les portions.</p><input id="hint" class="search" placeholder="Précision facultative (ex. « avec sauce crème »)" aria-label="Précision"><button class="btn ghost" data-a="reHint">Relancer avec cette précision</button>`);
     S.lastBlob=blob;
-    analyze(prompt("Analyse la photo de ce repas."),[blob]);
+    analyze({kind:'photo',blob});
   }catch(e){showErr("Impossible de lire cette image.")}
 }
 
@@ -461,16 +481,16 @@ document.addEventListener('click',e=>{
   if(t.dataset.h){S.day=t.dataset.h;show('today');return}
   if(t.dataset.meal){D.meal=t.dataset.meal;document.querySelectorAll('#eMeal .chip').forEach(c=>c.classList.toggle('on',c===t));return}
   if(t.dataset.rm){D.items.splice(+t.dataset.rm,1);drawItems();drawTot();return}
-  if(a==='photo'){if(!S.pendingMeal)S.pendingMeal=mealNow();if(!sample||!canImg){noAI();return}$('camIn').click()}
-  else if(a==='gal'){if(!sample||!canImg){noAI();return}$('galIn').click()}
+  if(a==='photo'){if(!S.pendingMeal)S.pendingMeal=mealNow();if(!hasImg()){noAI();return}$('camIn').click()}
+  else if(a==='gal'){if(!hasImg()){noAI();return}$('galIn').click()}
   else if(a==='desc')descSheet();
   else if(a==='saved')savedPicker();
   else if(a==='menu')addMenu(S.pendingMeal);
   else if(a==='manual'){D={id:null,name:'',items:[{n:'',q:'',kcal:0,p:0,c:0,f:0}],mult:1,meal:S.pendingMeal||mealNow(),save:false,photo:photoURL};editor()}
   else if(a==='runDesc'){const v=$('descT').value.trim();if(!v){$('descT').focus();return}if(photoURL){URL.revokeObjectURL(photoURL);photoURL=null}
     openSheet(`<h3>Estimation en cours…</h3><p class="mute">${esc(v)}</p><div class="bar" style="margin-top:16px"><i style="width:40%;background:var(--acc);animation:sc 1.4s infinite alternate"></i></div>`);
-    analyze(prompt(`Voici la description d'un repas : « ${v} ».`))}
-  else if(a==='reHint'){const h=$('hint').value.trim();if(S.lastBlob)analyze(prompt(`Analyse la photo de ce repas.${h?` Précision de l'utilisateur : « ${h} ».`:''}`),[S.lastBlob])}
+    analyze({kind:'text',text:v})}
+  else if(a==='reHint'){const h=$('hint').value.trim();if(S.lastBlob)analyze({kind:'photo',blob:S.lastBlob,hint:h})}
   else if(a==='addItem'){D.items.push({n:'',q:'',kcal:0,p:0,c:0,f:0});drawItems();drawTot();document.querySelector('#eItems .it:last-child input')?.focus()}
   else if(a==='commit')commit();
   else if(a==='toDish'){D.name=$('eName').value.trim()||'Repas';const tt=tot();saveDish({name:D.name,kcal:R(tt.kcal),p:R(tt.p),c:R(tt.c),f:R(tt.f),items:D.items,mult:D.mult});toast('Ajouté à vos plats')}

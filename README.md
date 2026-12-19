@@ -9,6 +9,17 @@ App mobile de suivi des calories et des macronutriments (protéines, glucides, l
 
 ## Fonctionnement
 
-Tout tient dans un seul fichier, `index.html` (HTML, CSS et JavaScript, sans build).
+- `public/index.html` : toute l'app (HTML, CSS, JavaScript, sans build).
+- `netlify/functions/analyze.mts` : fonction Netlify qui envoie la photo ou la description à l'API Claude et renvoie l'estimation.
 
-L'analyse par IA et la synchronisation entre appareils utilisent l'environnement des artifacts Claude (`claude.use("sample")` et `claude.use("db")`). Ouverte ailleurs (GitHub Pages, fichier local), l'app fonctionne en mode hors ligne : la saisie manuelle, les plats et l'historique sont enregistrés dans le navigateur (localStorage), et les options photo et description sont masquées.
+Dans Claude (artifact), l'app utilise directement Claude et synchronise les données avec le compte. Sur Netlify, chaque personne garde ses repas et ses plats dans son propre navigateur, et l'analyse passe par la fonction `/api/analyze`.
+
+## Réglages Netlify (Project configuration → Environment variables)
+
+| Variable | Obligatoire | Rôle |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | oui (secrète) | Clé API Anthropic, créée sur console.anthropic.com |
+| `APP_CODE` | conseillée | Code d'accès demandé une fois par appareil, à partager avec votre entourage |
+| `ANTHROPIC_MODEL` | non | Modèle utilisé, `claude-sonnet-5-5` par défaut |
+
+Après un changement de variable, relancez un déploiement. La fonction limite à 20 analyses par minute et par adresse IP ; pensez aussi à fixer une limite de dépense dans la console Anthropic.
